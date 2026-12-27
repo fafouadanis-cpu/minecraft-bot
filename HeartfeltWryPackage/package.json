@@ -1,9 +1,12 @@
 {
+  "name": "minecraft-bot-121",
+  "version": "1.0.0",
+  "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
-    "express": "^5.3.0",
+    "express": "^4.19.2",
     "mineflayer": "^4.25.0"
   }
 }
