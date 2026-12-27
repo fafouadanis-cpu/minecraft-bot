@@ -18,7 +18,7 @@ const botConfig = {
   host: 'MuXRz.aternos.me',
   port: 52669,
   username: 'Kit_Kato',    // بدون مسافات أفضل
-  version: '26.4.1',         // تأكد أنها نفس نسخة سيرفر Aternos
+  version: '1.21.1',         // تأكد أنها نفس نسخة سيرفر Aternos
   auth: 'offline'
 };
 
