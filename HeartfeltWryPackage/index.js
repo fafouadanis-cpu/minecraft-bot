@@ -1,86 +1,111 @@
-const express = require('express');
-const mineflayer = require('mineflayer');
+import mineflayer from "mineflayer";
+import Groq from "groq-sdk";
+import http from "http";
+import "dotenv/config";
 
-// ===== سيرفر الويب (مفيد إذا اخترت Web Service بدل Worker) =====
-const app = express();
-const PORT = process.env.PORT || 3000;
-
-app.get('/', (req, res) => {
-  res.send('Kit Kato is alive! 🐱');
+// قراءة المفتاح من إعدادات Render
+const groq = new Groq({
+  apiKey: process.env.GROQ_API_KEY,
 });
 
-app.listen(PORT, () => {
-  console.log(`Heartbeat server running on port ${PORT}`);
-});
-
-// ===== إعدادات البوت =====
-const botConfig = {
-  host: 'MuXRz.aternos.me',
-  port: 52669,
-  username: 'Kit_Kato',    // بدون مسافات أفضل
-  version: '1.21.1',         // تأكد أنها نفس نسخة سيرفر Aternos
-  auth: 'offline'
+// إعدادات البوت والسيرفر (Aternos)
+const SERVER = {
+  host: process.env.MC_HOST || "MuXRz.aternos.me",
+  port: Number(process.env.MC_PORT) || 52669,
+  username: process.env.MC_USERNAME || "Snickers",
+  version: process.env.MC_VERSION || "1.20.4",
+  auth: "offline",
 };
 
-let bot;
+// الذاكرة وكلمات التنبيه
+const memory = new Map();
+const MAX_HISTORY = 6;
+const TRIGGERS = ["سنيكرز", "سنيكر", "سنكرز", "snickers", "snicker"];
 
-function createBot() {
-  console.log('Connecting Kit Kato...');
-
-  bot = mineflayer.createBot(botConfig);
-
-  bot.once('spawn', () => {
-    console.log('Kit Kato joined the server! 🐱');
-    startRandomWalk();
-  });
-
-  bot.on('end', (reason) => {
-    console.log('Disconnected:', reason, '- Reconnecting in 10s...');
-    setTimeout(createBot, 10000);
-  });
-
-  bot.on('error', (err) => {
-    console.log('Error:', err.message);
-  });
-
-  bot.on('kicked', (reason) => {
-    console.log('Kicked:', reason);
-  });
+function isTriggered(msg) {
+  const lower = msg.toLowerCase();
+  return TRIGGERS.some((t) => lower.includes(t));
 }
 
-function startRandomWalk() {
-  setInterval(() => {
-    if (!bot || !bot.entity) return;
+function pushHistory(player, role, content) {
+  const hist = memory.get(player) || [];
+  hist.push({ role, content });
+  if (hist.length > MAX_HISTORY) hist.shift();
+  memory.set(player, hist);
+}
 
-    const yaw = Math.random() * Math.PI * 2;
-    bot.look(yaw, 0, true);
-    bot.setControlState('forward', true);
+function startBot() {
+  console.log("🔄 محاولة الاتصال بالسيرفر:", SERVER.host);
 
-    const walkTime = 1000 + Math.random() * 2000;
+  const bot = mineflayer.createBot(SERVER);
 
+  bot.once("spawn", () => {
+    console.log("✅ البوت دخل السيرفر بنجاح");
     setTimeout(() => {
-      if (bot) {
-        bot.setControlState('forward', false);
-        bot.setControlState('back', false);
-        bot.setControlState('left', false);
-        bot.setControlState('right', false);
-      }
-    }, walkTime);
+      if (bot.entity) bot.chat("سنيكرز جاهز 🐍");
+    }, 3000);
+  });
 
-    if (Math.random() < 0.3) {
-      bot.setControlState('jump', true);
-      setTimeout(() => { if (bot) bot.setControlState('jump', false); }, 300);
+  // استقبال الشات
+  bot.on("chat", async (username, message) => {
+    if (username === bot.username) return;
+
+    console.log(`📩 رسالة من ${username}: ${message}`);
+
+    if (!isTriggered(message)) {
+      console.log("↪️ تم تجاهل الرسالة (ما فيها كلمة سنيكرز)");
+      return;
     }
 
-    const sideMove = Math.random();
-    if (sideMove < 0.25) {
-      bot.setControlState('left', true);
-      setTimeout(() => { if (bot) bot.setControlState('left', false); }, walkTime / 2);
-    } else if (sideMove < 0.5) {
-      bot.setControlState('right', true);
-      setTimeout(() => { if (bot) bot.setControlState('right', false); }, walkTime / 2);
+    console.log("🎯 تم مناداة البوت! جاري توليد الرد...");
+    pushHistory(username, "user", message);
+
+    try {
+      const res = await groq.chat.completions.create({
+        model: "llama-3.1-8b-instant", // 👈 الموديل الجديد المتاح
+        messages: [
+          {
+            role: "system",
+            content:
+              "أنت بوت اسمك سنيكرز داخل سيرفر ماينكرافت. " +
+              "تتكلم بأسلوب لاعبين عرب، ردودك قصيرة جداً (سطر واحد فقط وأقل من 90 حرف)، " +
+              "مرح وخفيف وذكي، وتجاوب مباشرة على السؤال بدون مقدمات.",
+          },
+          ...(memory.get(username) || []),
+        ],
+        max_tokens: 80,
+        temperature: 0.8,
+      });
+
+      const reply = res.choices[0].message.content.trim();
+      const short = reply.length > 110 ? reply.slice(0, 107) + "..." : reply;
+
+      console.log(`🤖 الرد: ${short}`);
+      bot.chat(short);
+      pushHistory(username, "assistant", short);
+    } catch (err) {
+      console.error("❌ خطأ من Groq:", err.message);
     }
-  }, 3000);
+  });
+
+  bot.on("error", (err) => console.error("Bot error:", err.message));
+  bot.on("kicked", (reason) => {
+    console.log("Kicked:", reason);
+    setTimeout(startBot, 30000);
+  });
+  bot.on("end", () => {
+    console.log("انقطع الاتصال، إعادة المحاولة بعد 30 ثانية...");
+    setTimeout(startBot, 30000);
+  });
 }
 
-createBot();
+startBot();
+
+// Health check لـ Render
+const PORT = process.env.PORT || 3000;
+http
+  .createServer((req, res) => {
+    res.writeHead(200);
+    res.end("Snickers bot is alive 🐍");
+  })
+  .listen(PORT, () => console.log(`Health check on ${PORT}`));
