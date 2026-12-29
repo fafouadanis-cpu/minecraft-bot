@@ -1,12 +1,13 @@
 {
-  "name": "minecraft-bot-121",
+  "name": "snickers-minecraft-bot",
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
-    "express": "^4.19.2",
+    "dotenv": "^16.4.7",
+    "groq-sdk": "^0.15.0",
     "mineflayer": "^4.25.0"
   }
 }
